@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pathfinding Visualizer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+            background: radial-gradient(circle at top left, #1f2937, #111827);
+        }
+        .node {
+            width: 20px;
+            height: 20px;
+            border: 1px solid #374151; /* Darker border */
+            box-sizing: border-box;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .node-start {
+            background-color: #4ade80; /* Brighter green */
+            border-color: #4ade80;
+            box-shadow: 0 0 8px #4ade80;
+        }
+        .node-end {
+            background-color: #f87171; /* Softer red */
+            border-color: #f87171;
+            box-shadow: 0 0 8px #f87171;
+        }
+        .node-wall {
+            background-color: #252e3c; /* Very dark gray for walls */
+            border-color: #252e3c;
+            transform: scale(0.9);
+            box-shadow: inset 0 0 5px rgba(0,0,0,0.5);
+        }
+        .node-visited {
+            animation-name: visitedAnimation;
+            animation-duration: 0.8s;
+            animation-timing-function: ease-out;
+            animation-delay: 0s;
+            animation-direction: normal;
+            animation-fill-mode: forwards;
+            animation-iteration-count: 1;
+        }
+        .node-path {
+            animation-name: pathAnimation;
+            animation-duration: 1.5s;
+            animation-timing-function: ease-in-out;
+            animation-delay: 0s;
+            animation-fill-mode: forwards;
+        }
+        @keyframes visitedAnimation {
+            0% {
+                transform: scale(0.3);
+                background-color: #2563eb; /* Blue */
+            }
+            50% {
+                background-color: #3b82f6; /* Lighter Blue */
+            }
+            100% {
+                transform: scale(1.0);
+                background-color: #60a5fa; /* Even Lighter Blue */
+            }
+        }
+        @keyframes pathAnimation {
+            0% {
+                transform: scale(0.3);
+                background-color: #8b5cf6; /* Purple */
+            }
+            100% {
+                transform: scale(1.0);
+                background-color: #a855f7; /* Lighter Purple */
+            }
+        }
+        /* Custom scrollbar for webkit browsers */
+        #grid-container::-webkit-scrollbar {
+            height: 8px;
+            width: 8px;
+        }
+        #grid-container::-webkit-scrollbar-thumb {
+            background-color: #374151;
+            border-radius: 4px;
+        }
+        #grid-container::-webkit-scrollbar-track {
+            background-color: #1f2937;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center p-4 min-h-screen text-gray-200">
+
+    <div class="bg-gray-800 rounded-3xl shadow-2xl p-8 max-w-5xl w-full border border-gray-700">
+        <h1 class="text-4xl font-extrabold text-center text-gray-100 mb-2">Pathfinding Visualizer</h1>
+        <p class="text-sm text-center text-gray-400 mb-8">Click to set start/end nodes and walls. Hit "Visualize" to watch the magic happen.</p>
+
+        <div id="grid-container" class="mx-auto my-4 overflow-auto rounded-xl shadow-inner bg-gray-900 p-2 border border-gray-700" style="max-width: fit-content; max-height: 50vh;">
+            <!-- Grid will be generated here by JavaScript -->
+        </div>
+
+        <div class="flex flex-col sm:flex-row justify-center items-center space-y-4 sm:space-y-0 sm:space-x-4 mt-8">
+            <button id="visualizeBtn" class="bg-gradient-to-br from-blue-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white font-bold py-3 px-8 rounded-full transition duration-300 transform hover:scale-105 shadow-lg">
+                <span class="opacity-90">Visualize Path</span>
+            </button>
+            <button id="resetBtn" class="bg-gradient-to-br from-gray-500 to-gray-600 hover:from-gray-600 hover:to-gray-700 text-white font-bold py-3 px-8 rounded-full transition duration-300 transform hover:scale-105 shadow-lg">
+                <span class="opacity-90">Reset Grid</span>
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // --- Core Variables and Setup ---
+        const GRID_ROWS = 25;
+        const GRID_COLS = 50;
+        const gridContainer = document.getElementById('grid-container');
+        const visualizeBtn = document.getElementById('visualizeBtn');
+        const resetBtn = document.getElementById('resetBtn');
+
+        let grid = [];
+        let startNode = null;
+        let endNode = null;
+        let isFindingPath = false;
+
+        // --- Grid Initialization ---
+        function createGrid() {
+            gridContainer.innerHTML = ''; // Clear previous grid
+            grid = [];
+            startNode = null;
+            endNode = null;
+
+            for (let row = 0; row < GRID_ROWS; row++) {
+                const rowArray = [];
+                for (let col = 0; col < GRID_COLS; col++) {
+                    const node = {
+                        row,
+                        col,
+                        isStart: false,
+                        isEnd: false,
+                        isWall: false,
+                        distance: Infinity,
+                        isVisited: false,
+                        previousNode: null
+                    };
+                    rowArray.push(node);
+
+                    const nodeElement = document.createElement('div');
+                    nodeElement.className = `node rounded-sm`;
+                    nodeElement.dataset.row = row;
+                    nodeElement.dataset.col = col;
+                    nodeElement.addEventListener('click', handleNodeClick);
+                    gridContainer.appendChild(nodeElement);
+                }
+                grid.push(rowArray);
+            }
+            gridContainer.style.gridTemplateColumns = `repeat(${GRID_COLS}, 20px)`;
+            gridContainer.style.display = 'grid';
+        }
+
+        // --- User Interaction Logic ---
+        function handleNodeClick(e) {
+            if (isFindingPath) return; // Prevent interaction during visualization
+
+            const row = parseInt(e.target.dataset.row);
+            const col = parseInt(e.target.dataset.col);
+            const node = grid[row][col];
+
+            // If a wall is clicked, remove it
+            if (node.isWall) {
+                node.isWall = false;
+                e.target.classList.remove('node-wall');
+                return;
+            }
+
+            // Set the start node
+            if (!startNode) {
+                startNode = node;
+                node.isStart = true;
+                e.target.classList.add('node-start');
+            }
+            // Set the end node
+            else if (!endNode && !node.isStart) {
+                endNode = node;
+                node.isEnd = true;
+                e.target.classList.add('node-end');
+            }
+            // Toggle a wall
+            else if (!node.isStart && !node.isEnd) {
+                node.isWall = true;
+                e.target.classList.add('node-wall');
+            }
+        }
+
+        // --- Core Algorithm: Dijkstra's ---
+        function dijkstra(startNode, endNode) {
+            const visitedNodesInOrder = [];
+            const unvisitedNodes = getAllNodes(grid);
+            startNode.distance = 0;
+
+            while (unvisitedNodes.length > 0) {
+                // Sort unvisited nodes by distance to get the closest one
+                sortNodesByDistance(unvisitedNodes);
+                const closestNode = unvisitedNodes.shift();
+
+                // Handle walls: skip if the node is a wall
+                if (closestNode.isWall) continue;
+
+                // Handle no-path scenario: if the distance is infinity, we're trapped
+                if (closestNode.distance === Infinity) return visitedNodesInOrder;
+
+                closestNode.isVisited = true;
+                visitedNodesInOrder.push(closestNode);
+
+                // Stop if we've reached the end node
+                if (closestNode === endNode) return visitedNodesInOrder;
+
+                // Update distances of neighbors
+                updateUnvisitedNeighbors(closestNode, grid);
+            }
+
+            return visitedNodesInOrder;
+        }
+
+        // Helper function to get all nodes in the grid
+        function getAllNodes(grid) {
+            const nodes = [];
+            for (const row of grid) {
+                for (const node of row) {
+                    nodes.push(node);
+                }
+            }
+            return nodes;
+        }
+
+        // Helper function to sort nodes by distance
+        function sortNodesByDistance(unvisitedNodes) {
+            unvisitedNodes.sort((nodeA, nodeB) => nodeA.distance - nodeB.distance);
+        }
+
+        // Helper function to update neighbor distances
+        function updateUnvisitedNeighbors(node, grid) {
+            const unvisitedNeighbors = getUnvisitedNeighbors(node, grid);
+            for (const neighbor of unvisitedNeighbors) {
+                neighbor.distance = node.distance + 1;
+                neighbor.previousNode = node;
+            }
+        }
+
+        // Helper function to get the neighbors of a node
+        function getUnvisitedNeighbors(node, grid) {
+            const neighbors = [];
+            const { col, row } = node;
+            // Check top, right, bottom, left neighbors
+            if (row > 0) neighbors.push(grid[row - 1][col]);
+            if (col < GRID_COLS - 1) neighbors.push(grid[row][col + 1]);
+            if (row < GRID_ROWS - 1) neighbors.push(grid[row + 1][col]);
+            if (col > 0) neighbors.push(grid[row][col - 1]);
+            return neighbors.filter(neighbor => !neighbor.isVisited);
+        }
+
+        // --- Path Reconstruction ---
+        function getNodesInShortestPathOrder(endNode) {
+            const nodesInShortestPathOrder = [];
+            let currentNode = endNode;
+            while (currentNode !== null) {
+                // Don't include the start or end nodes in the path animation
+                if (!currentNode.isStart && !currentNode.isEnd) {
+                    nodesInShortestPathOrder.unshift(currentNode);
+                }
+                currentNode = currentNode.previousNode;
+            }
+            return nodesInShortestPathOrder;
+        }
+
+        // --- Visualization Logic ---
+        function animateDijkstra(visitedNodesInOrder, nodesInShortestPathOrder) {
+            isFindingPath = true;
+            for (let i = 0; i <= visitedNodesInOrder.length; i++) {
+                // Animate path after all visited nodes are colored
+                if (i === visitedNodesInOrder.length) {
+                    setTimeout(() => {
+                        animateShortestPath(nodesInShortestPathOrder);
+                    }, 10 * i);
+                    return;
+                }
+                setTimeout(() => {
+                    const node = visitedNodesInOrder[i];
+                    // Don't animate start/end nodes
+                    if (!node.isStart && !node.isEnd) {
+                        const nodeElement = document.querySelector(`[data-row="${node.row}"][data-col="${node.col}"]`);
+                        nodeElement.classList.add('node-visited');
+                    }
+                }, 10 * i); // Adjust the delay for animation speed
+            }
+        }
+
+        function animateShortestPath(nodesInShortestPathOrder) {
+            for (let i = 0; i < nodesInShortestPathOrder.length; i++) {
+                setTimeout(() => {
+                    const node = nodesInShortestPathOrder[i];
+                    const nodeElement = document.querySelector(`[data-row="${node.row}"][data-col="${node.col}"]`);
+                    if (nodeElement) { // Safety check
+                        nodeElement.classList.remove('node-visited');
+                        nodeElement.classList.add('node-path');
+                    }
+                    if (i === nodesInShortestPathOrder.length - 1) {
+                        isFindingPath = false; // Re-enable user interaction after animation
+                    }
+                }, 50 * i); // Adjust the delay for path animation speed
+            }
+        }
+
+        // --- Event Listeners ---
+        visualizeBtn.addEventListener('click', () => {
+            if (isFindingPath) return; // Don't allow multiple runs
+            if (!startNode || !endNode) {
+                alert('Please place a start and end node before visualizing.');
+                return;
+            }
+            const visitedNodesInOrder = dijkstra(startNode, endNode);
+            const nodesInShortestPathOrder = getNodesInShortestPathOrder(endNode);
+            animateDijkstra(visitedNodesInOrder, nodesInShortestPathOrder);
+        });
+
+        resetBtn.addEventListener('click', () => {
+            if (isFindingPath) return;
+            createGrid();
+        });
+
+        // --- Initial Call ---
+        window.onload = createGrid;
+    </script>
+</body>
+</html>
